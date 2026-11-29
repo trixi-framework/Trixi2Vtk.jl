@@ -126,12 +126,11 @@ function load_basis(meshfile, ::DGMultiMesh)
     return etype, polydeg, approximation_type_str
   end
 
-  # We visualize with VTK Lagrange cells of the same degree as the solution. For a
-  # `TensorProductWedge`, the visualization uses StartUpDG's plotting nodes `rd.rstp` of degree
-  # `rd.Nplot` (see `plotting_interpolation_matrix`), thus we need to set `Nplot` to the
-  # polynomial degree. Otherwise, StartUpDG's default (`Nplot = 10`) would result in an
-  # inconsistent VTK cell connectivity. For all other cases, `rd.rstp` is not used, and setting
-  # `Nplot` just avoids computing unused operators of a higher degree.
+  # We visualize with VTK Lagrange cells of the same degree as the solution, using
+  # StartUpDG's plotting nodes `rd.rstp` and the interpolation matrix `rd.Vp` (see
+  # `plotting_interpolation_matrix`). Thus, we need to set `Nplot` to the polynomial degree.
+  # Otherwise, StartUpDG's default (`Nplot = 10`) would result in an inconsistent VTK cell
+  # connectivity.
   if polydeg isa NTuple{2}
     factor_a = Trixi.RefElemData(Trixi.StartUpDG.Tri(), Trixi.Polynomial(), polydeg[1];
                                  Nplot = polydeg[1])

@@ -678,20 +678,15 @@ end
 
 # Convert coordinates to a list of points and VTK Lagrange cells for `DGMultiMesh`.
 # With reinterpolation, the points are the equidistant nodes of a VTK Lagrange cell of
-# degree `rd.N` (see `plotting_interpolation_matrix`). Without reinterpolation, the points
-# are the solution nodes `rd.rst`. Their order differs from the order of the plotting nodes
-# (e.g., for `Quad` elements), such that we need a separate permutation into VTK order.
+# degree `rd.N`, already given in VTK order (see `plotting_interpolation_matrix`). Without
+# reinterpolation, the points are the solution nodes `rd.rst`, which are ordered differently
+# than the plotting nodes (e.g., for `Quad` elements), such that we need a separate
+# permutation into VTK order.
 function calc_vtk_points_cells(md::Trixi.MeshData, rd::Trixi.RefElemData, reinterpolate)
   if reinterpolate isa Val{true}
     interpolator = plotting_interpolation_matrix(rd)
     xyz = map(x -> interpolator * x, md.xyz)
-    if rd.approximation_type isa Trixi.TensorProductWedge
-      # `rd.rstp` are of degree `rd.Nplot`, which is set to the polynomial degree in `load_basis`
-      perm = Trixi.StartUpDG.SUD_to_vtk_order(rd)
-    else
-      # The plotting nodes are already in VTK order
-      perm = 1:size(interpolator, 1)
-    end
+    perm = 1:size(interpolator, 1)
   else
     xyz = md.xyz
     perm = solution_nodes_to_vtk_order(rd)
@@ -708,29 +703,14 @@ function calc_vtk_points_cells(md::Trixi.MeshData, rd::Trixi.RefElemData, reinte
   return vtk_points, vtk_cells
 end
 
-# Interpolation matrix from the solution nodes `rd.rst` to the equidistant plotting nodes.
-# We take the plotting nodes directly in VTK order from `vtk_order`, which encodes the
-# VTK node convention for Lagrange cells. Thus, the result is independent of the order of
-# StartUpDG's plotting nodes `rd.rstp` and of `rd.Vp`. The latter is not even ordered
-# consistently with `rd.rstp` for all element and approximation types. For example, for
-# `Quad` elements with `Polynomial()` or `GaussSBP()` approximation, StartUpDG builds `rd.Vp`
-# as a Kronecker product whose rows are transposed compared to `rd.rstp`.
-# If there are more solution nodes than polynomial modes (e.g., for `SBP()` on `Tri` elements),
-# this corresponds to a least squares projection onto polynomials of degree `rd.N`.
-function plotting_interpolation_matrix(rd::Trixi.RefElemData{NDIMS}) where {NDIMS}
-  # The polynomial degree of a `TensorProductWedge` is a tuple, for which there is no
-  # `vandermonde` matrix. Here, we use `rd.Vp` (which is ordered consistently with `rd.rstp`)
-  # together with the permutation `SUD_to_vtk_order(rd)`, see `calc_vtk_points_cells`.
-  if rd.approximation_type isa Trixi.TensorProductWedge
-    return rd.Vp
-  end
-
-  StartUpDG = Trixi.StartUpDG
-  nodes_vtk = StartUpDG.vtk_order(rd.element_type, rd.N)
-  nodes_vtk_formatted = ntuple(dim -> nodes_vtk[dim, :], NDIMS)
-
-  return StartUpDG.vandermonde(rd.element_type, rd.N, nodes_vtk_formatted...) /
-         StartUpDG.vandermonde(rd.element_type, rd.N, rd.rst...)
+# Interpolation matrix from the solution nodes `rd.rst` to StartUpDG's equidistant plotting
+# nodes `rd.rstp`, with rows permuted into VTK Lagrange order. Since `Nplot` is set to the
+# polynomial degree in `load_basis`, the plotting nodes are the nodes of a VTK Lagrange cell
+# of the same degree. If there are more solution nodes than polynomial modes (e.g., for
+# `SBP()` on `Tri` elements), `rd.Vp` corresponds to a least squares projection onto
+# polynomials of degree `rd.N`.
+function plotting_interpolation_matrix(rd::Trixi.RefElemData)
+  return rd.Vp[Trixi.StartUpDG.SUD_to_vtk_order(rd), :]
 end
 
 # Compute the permutation of the solution nodes `rd.rst` into VTK Lagrange order.
