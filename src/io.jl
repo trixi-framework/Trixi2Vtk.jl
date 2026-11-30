@@ -63,7 +63,8 @@ function read_datafile(filename::String, mesh)
     data = Array{Float64}(undef, node_dims..., n_elements, n_variables)
     for v = 1:n_variables
       vardata = read(file["variables_$v"])
-      @views data[.., v][:] .= vardata
+      # `vec` since `DGMultiMesh` stores the data as `(dof_per_elem, n_elements)` arrays
+      @views data[.., v][:] .= vec(vardata)
     end
 
     # Extract element variable arrays
