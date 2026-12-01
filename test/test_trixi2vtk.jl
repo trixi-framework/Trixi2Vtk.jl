@@ -1,4 +1,4 @@
-using Test: @test_nowarn, @test, @testset
+using Test: @test_nowarn, @test, @test_throws, @testset
 using Downloads: download
 using Trixi
 using Trixi2Vtk
@@ -243,4 +243,69 @@ macro timed_testset(name, expr)
     @info("Testset " * $name * " finished.\n")
     flush(stdout)
   end)
+end
+
+
+"""
+    test_dgmulti(dimension, cases)
+
+Run the `DGMultiMesh` tests for all `cases` in the given `dimension` (`"2d"` or `"3d"`).
+Each case is a tuple
+`(elixir in examples/dgmulti_<dimension>, prefix of the reference files,
+  whether `reinterpolate=false` is supported, additional keyword arguments for the elixir)`.
+Uses the global variables `outdir` and `artifacts_dir` of the including test module.
+"""
+function test_dgmulti(dimension, cases)
+  for (elixir, ref_prefix, supports_no_reinterp, elixir_kwargs) in cases
+    @testset "$ref_prefix" begin
+      isdir(outdir) && rm(outdir, recursive=true)
+      run_trixi(joinpath(examples_dir(), "dgmulti_" * dimension, elixir); maxiters=5,
+                elixir_kwargs...)
+      solution = "solution_" * LEADING_ZEROS * "000005"
+
+      @timed_testset "mesh data" begin
+        test_dgmulti_output(dimension, ref_prefix, "mesh.h5", "mesh_celldata.vtu", "mesh",
+                            compare_cell_data)
+      end
+
+      @timed_testset "solution celldata" begin
+        test_dgmulti_output(dimension, ref_prefix, solution * ".h5", solution * "_celldata.vtu",
+                            "celldata", compare_cell_data)
+      end
+
+      @timed_testset "reinterpolate with nonuniform data" begin
+        # Default options: `reinterpolate=true, data_is_uniform=false`
+        test_dgmulti_output(dimension, ref_prefix, solution * ".h5", solution * ".vtu",
+                            "reinterp", compare_point_data)
+      end
+
+      @timed_testset "do not reinterpolate with nonuniform data" begin
+        if supports_no_reinterp
+          # Output on the solution nodes
+          test_dgmulti_output(dimension, ref_prefix, solution * ".h5", solution * ".vtu",
+                              "no_reinterp", compare_point_data; reinterpolate=false)
+        else
+          # Purposely request a bad configuration and check that an error message gets thrown
+          @test_throws ArgumentError trixi2vtk(joinpath(outdir, solution * ".h5"),
+                                               output_directory=outdir, reinterpolate=false)
+        end
+      end
+    end
+  end
+end
+
+# Convert `infile` in `outdir`, save the output file to `artifacts` to facilitate
+# debugging of failing tests, and compare it to the reference file
+function test_dgmulti_output(dimension, ref_prefix, infile, outfilename, ref_suffix,
+                             compare_data; kwargs...)
+  @test_nowarn trixi2vtk(joinpath(outdir, infile); output_directory=outdir, kwargs...)
+  out_file = joinpath(outdir, outfilename)
+  cp(out_file, joinpath(artifacts_dir, "$dimension-dgmulti-$ref_prefix-$ref_suffix-$outfilename"),
+     force=true)
+
+  # remote file path is actually a URL so it always has the same path structure
+  ref_filename = "$(ref_prefix)_$(ref_suffix)_05.vtu"
+  ref_file = get_test_reference_file(ref_filename, "$dimension/dgmulti/" * ref_filename)
+  compare_points_and_cells(out_file, ref_file)
+  compare_data(out_file, ref_file)
 end
