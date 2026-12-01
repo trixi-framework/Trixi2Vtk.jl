@@ -362,6 +362,17 @@ end
         compare_point_data(out_file, ref_file)
       end
     end
+
+    @testset "DGMultiMesh" begin
+      # Combinations of element type and approximation type, see `test_dgmulti`.
+      # VTK Lagrange wedges require the same polynomial degree in the triangle and line
+      # directions, and the solution nodes of a `TensorProductWedge` cannot be mapped to a
+      # VTK Lagrange cell, such that it can only be visualized with reinterpolation.
+      dgmulti_cases = [("elixir_advection_tensor_wedge.jl", "wedge_tensor_polynomial_advection", false,
+                        (; tensor_polydeg=(3, 3), cells_per_dimension=(2, 2, 2)))]
+
+      test_dgmulti("3d", dgmulti_cases)
+    end
   end
 end
 

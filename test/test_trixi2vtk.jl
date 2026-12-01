@@ -1,4 +1,4 @@
-using Test: @test_nowarn, @test, @testset
+using Test: @test_nowarn, @test, @test_throws, @testset
 using Downloads: download
 using Trixi
 using Trixi2Vtk
@@ -43,7 +43,7 @@ end
 # Note: The purpose of using a specific commit hash (instead of `main`) is to be able to tie a given
 #       version of Trixi2Vtk to a specific version of the test file repository. This way, also tests
 #       for older Trixi2Vtk releases should continue to work.
-const TEST_REFERENCE_COMMIT = "4a8cadd1513a50ed611a6ca41eb33d557d8ce164"
+const TEST_REFERENCE_COMMIT = "9a3ef3fac8cdcd071f9853e7605716af4ed485f4"
 
 # Local folder to store downloaded reference files. If you change this, also adapt `../.gitignore`!
 const TEST_REFERENCE_DIR = "reference_files"
@@ -171,6 +171,63 @@ end
 
 
 """
+    compare_points_and_cells(out_filename, ref_filename; atol=500*eps(), rtol=sqrt(eps()))
+
+Test that the point coordinates and the cell connectivity in `out_filename` match those in
+`ref_filename`. This is important for high-order (Lagrange) VTK cells, where a wrong node
+ordering results in an invalid VTK file that still has the correct number of points and cells.
+"""
+function compare_points_and_cells(out_filename, ref_filename; atol=500*eps(), rtol=sqrt(eps()))
+  ref_vtk = VTKFile(ref_filename)
+  vtk = VTKFile(out_filename)
+
+  @test isapprox(get_points(vtk), get_points(ref_vtk), atol=atol, rtol=rtol)
+
+  cells = get_cells(vtk)
+  ref_cells = get_cells(ref_vtk)
+  @test cells.connectivity == ref_cells.connectivity
+  @test cells.offsets == ref_cells.offsets
+  @test cells.types == ref_cells.types
+
+  # Independent of the reference file, check that all 2D Lagrange cells are oriented
+  # counterclockwise, i.e., that the nodes are assigned consistently to the VTK cells
+  test_counterclockwise_lagrange_cells(vtk)
+end
+
+
+"""
+    test_counterclockwise_lagrange_cells(vtk::VTKFile)
+
+Test that the corner nodes of all 2D Lagrange cells (triangles and quadrilaterals) in `vtk`
+are ordered counterclockwise, as required by VTK. A wrong assignment of the nodes to the
+VTK cells (e.g., a transposed node ordering) results in cells with inverted orientation.
+"""
+function test_counterclockwise_lagrange_cells(vtk::VTKFile)
+  points = get_points(vtk)
+  cells = get_cells(vtk)
+  # VTK cell type IDs: 69 = VTK_LAGRANGE_TRIANGLE, 70 = VTK_LAGRANGE_QUADRILATERAL
+  n_corners = Dict(69 => 3, 70 => 4)
+
+  start = 1
+  min_signed_area = Inf
+  for (cell_type, offset) in zip(cells.types, cells.offsets)
+    if haskey(n_corners, cell_type)
+      n = n_corners[cell_type]
+      corners = cells.connectivity[start:(start + n - 1)]
+      x = points[1, corners]
+      y = points[2, corners]
+      # Shoelace formula for the signed area of the corner polygon
+      signed_area = sum(x[i] * y[mod1(i + 1, n)] - x[mod1(i + 1, n)] * y[i] for i in 1:n) / 2
+      min_signed_area = min(min_signed_area, signed_area)
+    end
+    start = offset + 1
+  end
+
+  @test min_signed_area > 0
+end
+
+
+"""
     @timed_testset "name of the testset" #= code to test #=
 
 Similar to `@testset`, but wraps the execution of the testset using `@time`
@@ -178,10 +235,77 @@ and prints the name of the testset after execution.
 """
 macro timed_testset(name, expr)
   @assert name isa String
-  quote
+  # Escape the whole expression such that `expr` is evaluated in the scope of the caller,
+  # e.g., to have access to local (loop) variables
+  esc(quote
     @time @testset $name $expr
     flush(stdout)
     @info("Testset " * $name * " finished.\n")
     flush(stdout)
+  end)
+end
+
+
+"""
+    test_dgmulti(dimension, cases)
+
+Run the `DGMultiMesh` tests for all `cases` in the given `dimension` (`"2d"` or `"3d"`).
+Each case is a tuple
+`(elixir in examples/dgmulti_<dimension>, prefix of the reference files,
+  whether `reinterpolate=false` is supported, additional keyword arguments for the elixir)`.
+Uses the global variables `outdir` and `artifacts_dir` of the including test module.
+"""
+function test_dgmulti(dimension, cases)
+  for (elixir, ref_prefix, supports_no_reinterp, elixir_kwargs) in cases
+    @testset "$ref_prefix" begin
+      isdir(outdir) && rm(outdir, recursive=true)
+      run_trixi(joinpath(examples_dir(), "dgmulti_" * dimension, elixir); maxiters=5,
+                elixir_kwargs...)
+      solution = "solution_" * LEADING_ZEROS * "000005"
+
+      @timed_testset "mesh data" begin
+        test_dgmulti_output(dimension, ref_prefix, "mesh.h5", "mesh_celldata.vtu", "mesh",
+                            compare_cell_data)
+      end
+
+      @timed_testset "solution celldata" begin
+        test_dgmulti_output(dimension, ref_prefix, solution * ".h5", solution * "_celldata.vtu",
+                            "celldata", compare_cell_data)
+      end
+
+      @timed_testset "reinterpolate with nonuniform data" begin
+        # Default options: `reinterpolate=true, data_is_uniform=false`
+        test_dgmulti_output(dimension, ref_prefix, solution * ".h5", solution * ".vtu",
+                            "reinterp", compare_point_data)
+      end
+
+      @timed_testset "do not reinterpolate with nonuniform data" begin
+        if supports_no_reinterp
+          # Output on the solution nodes
+          test_dgmulti_output(dimension, ref_prefix, solution * ".h5", solution * ".vtu",
+                              "no_reinterp", compare_point_data; reinterpolate=false)
+        else
+          # Purposely request a bad configuration and check that an error message gets thrown
+          @test_throws ArgumentError trixi2vtk(joinpath(outdir, solution * ".h5"),
+                                               output_directory=outdir, reinterpolate=false)
+        end
+      end
+    end
   end
+end
+
+# Convert `infile` in `outdir`, save the output file to `artifacts` to facilitate
+# debugging of failing tests, and compare it to the reference file
+function test_dgmulti_output(dimension, ref_prefix, infile, outfilename, ref_suffix,
+                             compare_data; kwargs...)
+  @test_nowarn trixi2vtk(joinpath(outdir, infile); output_directory=outdir, kwargs...)
+  out_file = joinpath(outdir, outfilename)
+  cp(out_file, joinpath(artifacts_dir, "$dimension-dgmulti-$ref_prefix-$ref_suffix-$outfilename"),
+     force=true)
+
+  # remote file path is actually a URL so it always has the same path structure
+  ref_filename = "$(ref_prefix)_$(ref_suffix)_05.vtu"
+  ref_file = get_test_reference_file(ref_filename, "$dimension/dgmulti/" * ref_filename)
+  compare_points_and_cells(out_file, ref_file)
+  compare_data(out_file, ref_file)
 end

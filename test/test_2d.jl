@@ -479,6 +479,22 @@ end
         compare_point_data(out_file, ref_file)
       end
     end
+
+    @testset "DGMultiMesh" begin
+      # Combinations of element type and approximation type, see `test_dgmulti`.
+      # The SBP nodes on triangles cannot be mapped to a VTK Lagrange cell, such that
+      # these can only be visualized with reinterpolation.
+      sbp_legendre_face_nodes = SBP{Trixi.StartUpDG.Kubatko{Trixi.StartUpDG.LegendreFaceNodes}}()
+      dgmulti_cases = [("elixir_euler_weakform.jl", "tri_polynomial_weakform", true, (;)),
+                       ("elixir_euler_sedov_limiter_zhang_shu.jl", "tri_sbp_sedov_limiter_zhang_shu", false, (;)),
+                       ("elixir_euler_weakform.jl", "tri_sbp_legendre_face_nodes_weakform", false,
+                        (; approximation_type=sbp_legendre_face_nodes)),
+                       ("elixir_euler_brown_minion_vortex.jl", "quad_polynomial_brown_minion_vortex", true, (;)),
+                       ("elixir_euler_curved.jl", "quad_sbp_curved", true, (;)),
+                       ("elixir_euler_shockcapturing.jl", "quad_gausssbp_shockcapturing", true, (;))]
+
+      test_dgmulti("2d", dgmulti_cases)
+    end
   end
 
   @testset "Subcell limiting coefficients" begin
