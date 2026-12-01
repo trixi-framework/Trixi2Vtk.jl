@@ -127,6 +127,11 @@ function load_basis(meshfile, ::DGMultiMesh)
     return etype, polydeg, approximation_type_str
   end
 
+  # Special treatment required for the `TensorProductWedge` element type,
+  # which is a tensor product of a triangle and a line, 
+  # which may have different polynomial degrees. 
+  # In this case, we need to construct the basis for the triangle and line separately and
+  # then combine them into a tensor product basis.
   # We visualize with VTK Lagrange cells of the same degree as the solution, using
   # StartUpDG's plotting nodes `rd.rstp` and the interpolation matrix `rd.Vp` (see
   # `plotting_interpolation_matrix`). Thus, we need to set `Nplot` to the polynomial degree.
