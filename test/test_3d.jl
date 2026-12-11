@@ -369,7 +369,9 @@ end
       # directions, and the solution nodes of a `TensorProductWedge` cannot be mapped to a
       # VTK Lagrange cell, such that it can only be visualized with reinterpolation.
       dgmulti_cases = [("elixir_advection_tensor_wedge.jl", "wedge_tensor_polynomial_advection", false,
-                        (; tensor_polydeg=(3, 3), cells_per_dimension=(2, 2, 2)))]
+                        (; tensor_polydeg=(3, 3), cells_per_dimension=(2, 2, 2))),
+                       ("elixir_euler_curved.jl", "hex_sbp_curved", true, (; cells_per_dimension=(2, 2, 2))),
+                       ("elixir_euler_weakform.jl", "tet_polynomial_weakform", true, (; cells_per_dimension=(2, 2, 2)))]
 
       test_dgmulti("3d", dgmulti_cases)
     end
