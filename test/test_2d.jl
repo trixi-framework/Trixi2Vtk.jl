@@ -2,6 +2,7 @@ module Test2D
 
 using Test
 using Trixi2Vtk
+using HDF5: HDF5, h5open
 
 include("test_trixi2vtk.jl")
 
@@ -13,6 +14,11 @@ isdir(outdir) && rm(outdir, recursive=true)
 artifacts_dir = joinpath(pathof(Trixi2Vtk) |> dirname |> dirname, "artifacts")
 if !isdir(artifacts_dir)
   mkdir(artifacts_dir)
+end
+
+# Node variable for the `DGMultiMesh` test of node variables: the density at the solution nodes
+function Trixi.get_node_variable(::Val{:rho_nodes}, u, mesh::DGMultiMesh, equations, dg, cache)
+  return getindex.(u, 1)
 end
 
 @testset "2D" begin
@@ -477,6 +483,70 @@ end
         remote_filename = "2d/p4estmesh/dgsem_rotor_amr_no_reinterp_uniform_05.vtu"
         ref_file = get_test_reference_file("dgsem_rotor_amr_no_reinterp_uniform_05.vtu", remote_filename)
         compare_point_data(out_file, ref_file)
+      end
+    end
+
+    @testset "DGMultiMesh" begin
+      # Combinations of element type and approximation type, see `test_dgmulti`.
+      # The SBP nodes on triangles cannot be mapped to a VTK Lagrange cell, such that
+      # these can only be visualized with reinterpolation.
+      sbp_legendre_face_nodes = SBP{Trixi.StartUpDG.Kubatko{Trixi.StartUpDG.LegendreFaceNodes}}()
+      dgmulti_cases = [("elixir_euler_weakform.jl", "tri_polynomial_weakform", true, (;)),
+                       ("elixir_euler_sedov_limiter_zhang_shu.jl", "tri_sbp_sedov_limiter_zhang_shu", false, (;)),
+                       ("elixir_euler_weakform.jl", "tri_sbp_legendre_face_nodes_weakform", false,
+                        (; approximation_type=sbp_legendre_face_nodes)),
+                       ("elixir_euler_brown_minion_vortex.jl", "quad_polynomial_brown_minion_vortex", true, (;)),
+                       ("elixir_euler_curved.jl", "quad_sbp_curved", true, (;)),
+                       ("elixir_euler_shockcapturing.jl", "quad_gausssbp_shockcapturing", true, (;))]
+
+      test_dgmulti("2d", dgmulti_cases)
+
+      # Node variables are stored as `(dof_per_elem, n_elements)` arrays, see
+      # `get_node_variable(::Val{:rho_nodes}, ...)` above. We store the density as node
+      # variable and compare it to the density `rho` of the solution variables.
+      @timed_testset "node variables" begin
+        isdir(outdir) && rm(outdir, recursive=true)
+        save_solution = SaveSolutionCallback(interval=5, solution_variables=cons2prim,
+                                             extra_node_variables=(:rho_nodes,))
+        run_trixi(joinpath(examples_dir(), "dgmulti_2d", "elixir_euler_weakform.jl");
+                  maxiters=5, save_solution)
+        solution = "solution_" * LEADING_ZEROS * "000005"
+
+        for reinterpolate in (true, false)
+          @test_nowarn trixi2vtk(joinpath(outdir, solution * ".h5"); output_directory=outdir,
+                                 reinterpolate)
+          point_data = get_point_data(VTKFile(joinpath(outdir, solution * ".vtu")))
+          @test get_data(point_data["rho_nodes"]) ≈ get_data(point_data["rho"])
+        end
+      end
+
+      # Mesh files written by Trixi.jl before v0.18.6 do not contain the approximation type,
+      # in which case the default `Polynomial()` approximation is assumed. We remove the
+      # attribute from the mesh file of a `Polynomial()` run and compare to the same
+      # reference files as for the mesh file with the attribute.
+      @testset "mesh file without approximation type" begin
+        isdir(outdir) && rm(outdir, recursive=true)
+        run_trixi(joinpath(examples_dir(), "dgmulti_2d", "elixir_euler_weakform.jl"); maxiters=5)
+        h5open(joinpath(outdir, "mesh.h5"), "r+") do file
+          HDF5.delete_attribute(file, "approximation_type")
+        end
+        solution = "solution_" * LEADING_ZEROS * "000005"
+        ref_prefix = "tri_polynomial_weakform"
+
+        @timed_testset "mesh data" begin
+          test_dgmulti_output("2d", ref_prefix, "mesh.h5", "mesh_celldata.vtu", "mesh",
+                              compare_cell_data)
+        end
+
+        @timed_testset "reinterpolate with nonuniform data" begin
+          test_dgmulti_output("2d", ref_prefix, solution * ".h5", solution * ".vtu",
+                              "reinterp", compare_point_data)
+        end
+
+        @timed_testset "do not reinterpolate with nonuniform data" begin
+          test_dgmulti_output("2d", ref_prefix, solution * ".h5", solution * ".vtu",
+                              "no_reinterp", compare_point_data; reinterpolate=false)
+        end
       end
     end
   end
