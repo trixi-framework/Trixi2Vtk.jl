@@ -2,6 +2,7 @@ module Test2D
 
 using Test
 using Trixi2Vtk
+using HDF5: HDF5, h5open
 
 include("test_trixi2vtk.jl")
 
@@ -516,6 +517,35 @@ end
                                  reinterpolate)
           point_data = get_point_data(VTKFile(joinpath(outdir, solution * ".vtu")))
           @test get_data(point_data["rho_nodes"]) ≈ get_data(point_data["rho"])
+        end
+      end
+
+      # Mesh files written by Trixi.jl before v0.18.6 do not contain the approximation type,
+      # in which case the default `Polynomial()` approximation is assumed. We remove the
+      # attribute from the mesh file of a `Polynomial()` run and compare to the same
+      # reference files as for the mesh file with the attribute.
+      @testset "mesh file without approximation type" begin
+        isdir(outdir) && rm(outdir, recursive=true)
+        run_trixi(joinpath(examples_dir(), "dgmulti_2d", "elixir_euler_weakform.jl"); maxiters=5)
+        h5open(joinpath(outdir, "mesh.h5"), "r+") do file
+          HDF5.delete_attribute(file, "approximation_type")
+        end
+        solution = "solution_" * LEADING_ZEROS * "000005"
+        ref_prefix = "tri_polynomial_weakform"
+
+        @timed_testset "mesh data" begin
+          test_dgmulti_output("2d", ref_prefix, "mesh.h5", "mesh_celldata.vtu", "mesh",
+                              compare_cell_data)
+        end
+
+        @timed_testset "reinterpolate with nonuniform data" begin
+          test_dgmulti_output("2d", ref_prefix, solution * ".h5", solution * ".vtu",
+                              "reinterp", compare_point_data)
+        end
+
+        @timed_testset "do not reinterpolate with nonuniform data" begin
+          test_dgmulti_output("2d", ref_prefix, solution * ".h5", solution * ".vtu",
+                              "no_reinterp", compare_point_data; reinterpolate=false)
         end
       end
     end
