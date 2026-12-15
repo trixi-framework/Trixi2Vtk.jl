@@ -15,6 +15,11 @@ if !isdir(artifacts_dir)
   mkdir(artifacts_dir)
 end
 
+# Node variable for the `DGMultiMesh` test of node variables: the density at the solution nodes
+function Trixi.get_node_variable(::Val{:rho_nodes}, u, mesh::DGMultiMesh, equations, dg, cache)
+  return getindex.(u, 1)
+end
+
 @testset "2D" begin
   @testset "TreeMesh" begin
     isdir(outdir) && rm(outdir, recursive=true)
@@ -494,6 +499,25 @@ end
                        ("elixir_euler_shockcapturing.jl", "quad_gausssbp_shockcapturing", true, (;))]
 
       test_dgmulti("2d", dgmulti_cases)
+
+      # Node variables are stored as `(dof_per_elem, n_elements)` arrays, see
+      # `get_node_variable(::Val{:rho_nodes}, ...)` above. We store the density as node
+      # variable and compare it to the density `rho` of the solution variables.
+      @timed_testset "node variables" begin
+        isdir(outdir) && rm(outdir, recursive=true)
+        save_solution = SaveSolutionCallback(interval=5, solution_variables=cons2prim,
+                                             extra_node_variables=(:rho_nodes,))
+        run_trixi(joinpath(examples_dir(), "dgmulti_2d", "elixir_euler_weakform.jl");
+                  maxiters=5, save_solution)
+        solution = "solution_" * LEADING_ZEROS * "000005"
+
+        for reinterpolate in (true, false)
+          @test_nowarn trixi2vtk(joinpath(outdir, solution * ".h5"); output_directory=outdir,
+                                 reinterpolate)
+          point_data = get_point_data(VTKFile(joinpath(outdir, solution * ".vtu")))
+          @test get_data(point_data["rho_nodes"]) ≈ get_data(point_data["rho"])
+        end
+      end
     end
   end
 
