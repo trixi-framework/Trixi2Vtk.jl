@@ -1,3 +1,11 @@
+# VTK file version of all files written by Trixi2Vtk. We write the file version 1.0 explicitly
+# instead of relying on the default of WriteVTK.jl, since the nodes of VTK Lagrange hexahedra
+# (see `calc_vtk_points_cells` below and `vtk_order(::Hex, order)` in StartUpDG.jl) are
+# ordered as in VTK versions before 9.1: the edge between the 4th and 8th vertex comes before
+# the edge between the 3rd and 7th vertex. VTK 9.1 swapped these two edges, but converts the
+# old ordering only when reading XML files with a file version below 2.1.
+const VTK_FILE_VERSION = "1.0"
+
 # Create and return VTK grids on enriched uniform nodes
 # that are ready to be filled with reinterpolated data (vtu version)
 function build_vtk_grids(::Val{:vtu}, mesh::TreeMesh, nodes, basis, n_visnodes, verbose,
@@ -32,13 +40,15 @@ function build_vtk_grids(::Val{:vtu}, mesh::TreeMesh, nodes, basis, n_visnodes, 
   verbose && println("| Building VTK grid...")
   if is_datafile
     @timeit "build VTK grid (node data)" vtk_nodedata = vtk_grid(vtk_filename, vtk_points,
-                                                                 vtk_cells)
+                                                                 vtk_cells;
+                                                                 vtkversion=VTK_FILE_VERSION)
   else
     vtk_nodedata = nothing
   end
   @timeit "build VTK grid (cell data)" vtk_celldata = vtk_grid(vtk_celldata_filename,
                                                                 vtk_celldata_points,
-                                                                vtk_celldata_cells)
+                                                                vtk_celldata_cells;
+                                                                vtkversion=VTK_FILE_VERSION)
 
   return vtk_nodedata, vtk_celldata
 end
@@ -74,13 +84,15 @@ function build_vtk_grids(::Val{:vtu}, mesh::TreeMesh,
   verbose && println("| Building VTK grid...")
   if is_datafile
     @timeit "build VTK grid (node data)" vtk_nodedata = vtk_grid(vtk_filename, vtk_points,
-                                                                 vtk_cells)
+                                                                 vtk_cells;
+                                                                 vtkversion=VTK_FILE_VERSION)
   else
     vtk_nodedata = nothing
   end
   @timeit "build VTK grid (cell data)" vtk_celldata = vtk_grid(vtk_celldata_filename,
                                                                 vtk_celldata_points,
-                                                                vtk_celldata_cells)
+                                                                vtk_celldata_cells;
+                                                                vtkversion=VTK_FILE_VERSION)
 
   return vtk_nodedata, vtk_celldata
 end
@@ -121,13 +133,15 @@ function build_vtk_grids(::Val{:vti}, mesh::TreeMesh, nodes, basis, n_visnodes, 
     spacing = (dx, dy)
     @timeit "build VTK grid (node data)" vtk_nodedata = vtk_grid(vtk_filename, Nx, Ny,
                                                                  origin=tuple(origin...),
-                                                                 spacing=spacing)
+                                                                 spacing=spacing,
+                                                                 vtkversion=VTK_FILE_VERSION)
   else
     vtk_nodedata = nothing
   end
   @timeit "build VTK grid (cell data)" vtk_celldata = vtk_grid(vtk_celldata_filename,
                                                       vtk_celldata_points,
-                                                      vtk_celldata_cells)
+                                                      vtk_celldata_cells;
+                                                      vtkversion=VTK_FILE_VERSION)
 
   return vtk_nodedata, vtk_celldata
 end
@@ -156,12 +170,14 @@ function build_vtk_grids(::Val{:vtu},
   verbose && println("| Building VTK grid...")
   if is_datafile
     @timeit "build VTK grid (node data)" vtk_nodedata = vtk_grid(vtk_filename, vtk_points,
-                                                                 vtk_cells)
+                                                                 vtk_cells;
+                                                                 vtkversion=VTK_FILE_VERSION)
   else
     vtk_nodedata = nothing
   end
   @timeit "build VTK grid (cell data)" vtk_celldata = vtk_grid(vtk_celldata_filename,
-                                                                vtk_points, vtk_cells)
+                                                                vtk_points, vtk_cells;
+                                                                vtkversion=VTK_FILE_VERSION)
 
   return vtk_nodedata, vtk_celldata
 end
@@ -678,10 +694,12 @@ end
 
 # Convert coordinates to a list of points and VTK Lagrange cells for `DGMultiMesh`.
 # With reinterpolation, the points are the equidistant nodes of a VTK Lagrange cell of
-# degree `rd.N`, already given in VTK order (see `plotting_interpolation_matrix`). Without
-# reinterpolation, the points are the solution nodes `rd.rst`, which are ordered differently
-# than the plotting nodes (e.g., for `Quad` elements), such that we need a separate
-# permutation into VTK order.
+# degree `rd.N`, already given in VTK order (see `plotting_interpolation_matrix`).
+# Without reinterpolation, the points are the solution nodes `rd.rst`. These are in general
+# not equidistant (e.g., Gauss-Lobatto nodes or warp & blend nodes), such that they cannot be
+# matched directly against the nodes of a VTK Lagrange cell. Thus, we compute the permutation
+# into VTK order from their topological positions (see `solution_nodes_to_vtk_order`), which
+# also checks that the solution nodes can be written as a VTK Lagrange cell.
 function calc_vtk_points_cells(md::Trixi.MeshData, rd::Trixi.RefElemData, reinterpolate)
   if reinterpolate isa Val{true}
     interpolator = plotting_interpolation_matrix(rd)
@@ -704,11 +722,11 @@ function calc_vtk_points_cells(md::Trixi.MeshData, rd::Trixi.RefElemData, reinte
 end
 
 # Interpolation matrix from the solution nodes `rd.rst` to StartUpDG's equidistant plotting
-# nodes `rd.rstp`, with rows permuted into VTK Lagrange order. Since `Nplot` is set to the
-# polynomial degree in `load_basis`, the plotting nodes are the nodes of a VTK Lagrange cell
-# of the same degree. If there are more solution nodes than polynomial modes (e.g., for
-# `SBP()` on `Tri` elements), `rd.Vp` corresponds to a least squares projection onto
-# polynomials of degree `rd.N`.
+# nodes `rd.rstp`, with rows permuted into VTK Lagrange order.
+# Since `Nplot` is set to the polynomial degree in `load_basis`,
+# the plotting nodes are the nodes of a VTK Lagrange cell of the same degree.
+# If there are more solution nodes than polynomial modes (e.g., for `SBP()` on `Tri` elements),
+# `rd.Vp` corresponds to a least squares projection onto polynomials of degree `rd.N`.
 function plotting_interpolation_matrix(rd::Trixi.RefElemData)
   return rd.Vp[Trixi.StartUpDG.SUD_to_vtk_order(rd), :]
 end

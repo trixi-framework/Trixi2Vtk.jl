@@ -116,8 +116,8 @@ function load_basis(meshfile, ::DGMultiMesh)
     etype, polydeg = read_dgmulti_element_type_polydeg(file)
 
     # The approximation type (e.g., `SBP()`) determines the solution nodes. It is stored in
-    # mesh files written by newer versions of Trixi.jl. Older mesh files do not contain this
-    # information, in which case Trixi.jl assumes the default `Polynomial()` approximation.
+    # mesh files written by Trixi.jl v0.18.6 and later. Older mesh files do not contain this
+    # information, in which case we assume the old default `Polynomial()` approximation.
     if haskey(attributes(file), "approximation_type")
       approximation_type_str = read(attributes(file)["approximation_type"])
     else
@@ -132,11 +132,11 @@ function load_basis(meshfile, ::DGMultiMesh)
   # which may have different polynomial degrees. 
   # In this case, we need to construct the basis for the triangle and line separately and
   # then combine them into a tensor product basis.
-  # We visualize with VTK Lagrange cells of the same degree as the solution, using
-  # StartUpDG's plotting nodes `rd.rstp` and the interpolation matrix `rd.Vp` (see
-  # `plotting_interpolation_matrix`). Thus, we need to set `Nplot` to the polynomial degree.
-  # Otherwise, StartUpDG's default (`Nplot = 10`) would result in an inconsistent VTK cell
-  # connectivity.
+  # Visualization is done withVTK Lagrange cells of the same degree as the solution,
+  # using StartUpDG's plotting nodes `rd.rstp` and the interpolation matrix `rd.Vp`
+  # (see `plotting_interpolation_matrix`).
+  # Thus, we need to set `Nplot` to the polynomial degree.
+  # Otherwise, StartUpDG's default (`Nplot = 10`) would result in an inconsistent VTK cell connectivity.
   if polydeg isa NTuple{2}
     factor_a = Trixi.RefElemData(Trixi.StartUpDG.Tri(), Trixi.Polynomial(), polydeg[1];
                                  Nplot = polydeg[1])
@@ -145,6 +145,7 @@ function load_basis(meshfile, ::DGMultiMesh)
 
     return Trixi.RefElemData(etype, Trixi.TensorProductWedge(factor_a, factor_b))
   else
+    # Use old default `Polynomial()` approximation if no approximation type is specified in the mesh file.
     if approximation_type_str === nothing
       approximation_type = Trixi.Polynomial()
     else
