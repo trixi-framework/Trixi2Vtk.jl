@@ -11,7 +11,7 @@ for human readability.
 #### Added
 - Visualize solutions obtained on 2D/3D unstructured, curvilinear, adaptive meshes (`P4estMesh`)
 - Support absolute paths for input filenames
-- Visualize solutions obtained with `DGMulti` solvers on 2D and 3D meshes (`DGMultiMesh`)
+- Visualize solutions obtained with `DGMulti` solvers on 2D and 3D meshes (`DGMultiMesh`) ([#103]).
   with `Tri`, `Quad`, `Tet`, `Hex`, and `Wedge` elements as VTK Lagrange cells
 
 #### Changed
