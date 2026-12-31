@@ -247,6 +247,44 @@ end
 
 
 """
+    test_ascii_output(filename; kwargs...)
+
+Convert the Trixi.jl output file `filename` twice, with the default options and with `ascii=true`.
+Check that the ASCII files contain only text and store the same values as the default files.
+All `kwargs` are passed to `trixi2vtk`.
+"""
+function test_ascii_output(filename; kwargs...)
+  binary_directory = joinpath(outdir, "binary")
+  ascii_directory = joinpath(outdir, "ascii")
+  @test_nowarn trixi2vtk(filename; output_directory=binary_directory, kwargs...)
+  @test_nowarn trixi2vtk(filename; output_directory=ascii_directory, ascii=true, kwargs...)
+
+  vtk_filenames = readdir(binary_directory)
+  @test readdir(ascii_directory) == vtk_filenames
+
+  for vtk_filename in vtk_filenames
+    vtk = VTKFile(joinpath(binary_directory, vtk_filename))
+    ascii_content = read(joinpath(ascii_directory, vtk_filename), String)
+    @test isascii(ascii_content)
+    # Every data array must be written as text
+    @test count("<DataArray", ascii_content) == count("format=\"ascii\"", ascii_content)
+
+    # Depending on the mesh type and the options, the data are stored as cell data or point data
+    data = occursin("<CellData>", ascii_content) ? get_cell_data(vtk) : get_point_data(vtk)
+    @test !isempty(data.names)
+    for name in data.names
+      data_array = match(Regex("<DataArray[^>]* Name=\"$name\"[^>]*>([^<]*)</DataArray>"),
+                         ascii_content)
+      @test parse.(Float64, split(data_array[1])) == get_data(data[name])
+    end
+  end
+
+  rm(binary_directory, recursive=true)
+  rm(ascii_directory, recursive=true)
+end
+
+
+"""
     test_dgmulti(dimension, cases)
 
 Run the `DGMultiMesh` tests for all `cases` in the given `dimension` (`"2d"` or `"3d"`).

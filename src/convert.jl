@@ -2,7 +2,7 @@
     trixi2vtk(filename::AbstractString...;
               format=:vtu, verbose=false, hide_progress=false, pvd=nothing,
               output_directory=".", nvisnodes=nothing, save_celldata=true,
-              reinterpolate=true, data_is_uniform=false)
+              reinterpolate=true, data_is_uniform=false, ascii=false)
 
 Convert Trixi-generated output files to VTK files (VTU or VTI).
 
@@ -29,6 +29,10 @@ Convert Trixi-generated output files to VTK files (VTU or VTI).
 - `data_is_uniform`: Boolean to indicate if the data to be converted is from a finite difference
                      method on a uniform grid of points.
                      (default: `false`)
+- `ascii`: Boolean value to determine if the data should be written as human-readable text instead of
+           compressed binary data. This results in much larger files and is mainly useful for tools
+           that cannot read binary VTK files.
+           (default: `false`)
 
 # Examples
 ```julia
@@ -39,7 +43,7 @@ julia> trixi2vtk("out/solution_000*.h5")
 function trixi2vtk(filename::AbstractString...;
                    format=:vtu, verbose=false, hide_progress=false, pvd=nothing,
                    output_directory=".", nvisnodes=nothing, save_celldata=true,
-                   reinterpolate=true, data_is_uniform=false)
+                   reinterpolate=true, data_is_uniform=false, ascii=false)
   # Reset timer
   reset_timer!()
 
@@ -172,7 +176,8 @@ function trixi2vtk(filename::AbstractString...;
 
     # Build VTK grids
     vtk_nodedata, vtk_celldata = build_vtk_grids(Val(format), mesh, node_set, basis,
-                                                 n_visnodes, verbose, output_directory, is_datafile, filename, Val(reinterpolate))
+                                                 n_visnodes, verbose, output_directory, is_datafile, filename, Val(reinterpolate);
+                                                 vtk_grid_options(ascii)...)
 
     # Interpolate data
     if is_datafile
