@@ -221,6 +221,10 @@ end
         compare_point_data(out_file, ref_file)
       end
 
+      @timed_testset "ASCII format" begin
+        test_ascii_output(joinpath(outdir, "solution_" * LEADING_ZEROS * "000001.h5"))
+      end
+
       @timed_testset "attempt VTI format on unsupported mesh type" begin
         # Purposely request a bad configuration and check that an error message gets thrown
         # OBS! Only needs tested once across all mesh types and dimensions

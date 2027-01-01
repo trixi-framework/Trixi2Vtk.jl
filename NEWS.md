@@ -13,6 +13,7 @@ for human readability.
 - Support absolute paths for input filenames
 - Visualize solutions obtained with `DGMulti` solvers on 2D and 3D meshes (`DGMultiMesh`) 
   with `Tri`, `Quad`, `Tet`, `Hex`, and `Wedge` elements as VTK Lagrange cells ([#103]).
+- Write VTK files in ASCII format with the new keyword argument `ascii=true` of `trixi2vtk`
 
 #### Changed
 

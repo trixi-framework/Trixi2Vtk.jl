@@ -6,10 +6,22 @@
 # old ordering only when reading XML files with a file version below 2.1.
 const VTK_FILE_VERSION = "1.0"
 
+# Return the keyword arguments passed to `vtk_grid` for all files written by Trixi2Vtk. By default,
+# WriteVTK.jl compresses the data and appends it to the file as raw binary data. To get a file that
+# contains only text, both of these options must be disabled as well.
+function vtk_grid_options(ascii)
+  if ascii
+    return (; vtkversion=VTK_FILE_VERSION, compress=false, append=false, ascii=true)
+  else
+    return (; vtkversion=VTK_FILE_VERSION)
+  end
+end
+
 # Create and return VTK grids on enriched uniform nodes
 # that are ready to be filled with reinterpolated data (vtu version)
 function build_vtk_grids(::Val{:vtu}, mesh::TreeMesh, nodes, basis, n_visnodes, verbose,
-                         output_directory, is_datafile, filename, reinterpolate::Val{true})
+                         output_directory, is_datafile, filename, reinterpolate::Val{true};
+                         vtk_options...)
   coordinates, levels, center_level_0, length_level_0 = extract_mesh_information(mesh)
 
   # Extract number of spatial dimensions
@@ -41,14 +53,14 @@ function build_vtk_grids(::Val{:vtu}, mesh::TreeMesh, nodes, basis, n_visnodes, 
   if is_datafile
     @timeit "build VTK grid (node data)" vtk_nodedata = vtk_grid(vtk_filename, vtk_points,
                                                                  vtk_cells;
-                                                                 vtkversion=VTK_FILE_VERSION)
+                                                                 vtk_options...)
   else
     vtk_nodedata = nothing
   end
   @timeit "build VTK grid (cell data)" vtk_celldata = vtk_grid(vtk_celldata_filename,
                                                                 vtk_celldata_points,
                                                                 vtk_celldata_cells;
-                                                                vtkversion=VTK_FILE_VERSION)
+                                                                vtk_options...)
 
   return vtk_nodedata, vtk_celldata
 end
@@ -58,7 +70,8 @@ end
 # ready to be filled with raw data (vtu version)
 function build_vtk_grids(::Val{:vtu}, mesh::TreeMesh,
                          nodes, basis, n_visnodes, verbose,
-                         output_directory, is_datafile, filename, reinterpolate::Val{false})
+                         output_directory, is_datafile, filename, reinterpolate::Val{false};
+                         vtk_options...)
 
   @timeit "prepare coordinate information" node_coordinates = calc_node_coordinates(mesh, nodes, n_visnodes)
 
@@ -85,14 +98,14 @@ function build_vtk_grids(::Val{:vtu}, mesh::TreeMesh,
   if is_datafile
     @timeit "build VTK grid (node data)" vtk_nodedata = vtk_grid(vtk_filename, vtk_points,
                                                                  vtk_cells;
-                                                                 vtkversion=VTK_FILE_VERSION)
+                                                                 vtk_options...)
   else
     vtk_nodedata = nothing
   end
   @timeit "build VTK grid (cell data)" vtk_celldata = vtk_grid(vtk_celldata_filename,
                                                                 vtk_celldata_points,
                                                                 vtk_celldata_cells;
-                                                                vtkversion=VTK_FILE_VERSION)
+                                                                vtk_options...)
 
   return vtk_nodedata, vtk_celldata
 end
@@ -101,7 +114,8 @@ end
 # Create and return VTK grids on enriched uniform nodes
 # that are ready to be filled with reinterpolated data (vti version)
 function build_vtk_grids(::Val{:vti}, mesh::TreeMesh, nodes, basis, n_visnodes, verbose,
-                         output_directory, is_datafile, filename, reinterpolate::Val{true})
+                         output_directory, is_datafile, filename, reinterpolate::Val{true};
+                         vtk_options...)
 
   coordinates, levels, center_level_0, length_level_0 = extract_mesh_information(mesh)
 
@@ -131,17 +145,17 @@ function build_vtk_grids(::Val{:vti}, mesh::TreeMesh, nodes, basis, n_visnodes, 
     Nx = Ny = resolution + 1
     dx = dy = length_level_0/resolution
     spacing = (dx, dy)
-    @timeit "build VTK grid (node data)" vtk_nodedata = vtk_grid(vtk_filename, Nx, Ny,
+    @timeit "build VTK grid (node data)" vtk_nodedata = vtk_grid(vtk_filename, Nx, Ny;
                                                                  origin=tuple(origin...),
                                                                  spacing=spacing,
-                                                                 vtkversion=VTK_FILE_VERSION)
+                                                                 vtk_options...)
   else
     vtk_nodedata = nothing
   end
   @timeit "build VTK grid (cell data)" vtk_celldata = vtk_grid(vtk_celldata_filename,
                                                       vtk_celldata_points,
                                                       vtk_celldata_cells;
-                                                      vtkversion=VTK_FILE_VERSION)
+                                                      vtk_options...)
 
   return vtk_nodedata, vtk_celldata
 end
@@ -153,7 +167,8 @@ end
 function build_vtk_grids(::Val{:vtu},
                          mesh::Union{StructuredMesh, UnstructuredMesh2D, P4estMesh, T8codeMesh, DGMultiMesh},
                          nodes, basis, n_visnodes, verbose, output_directory, is_datafile, filename,
-                         reinterpolate::Union{Val{true}, Val{false}})
+                         reinterpolate::Union{Val{true}, Val{false}};
+                         vtk_options...)
 
   # Calculate VTK points and cells, which are the same for the node data and cell data files
   verbose && println("| Preparing VTK cells...")
@@ -171,13 +186,13 @@ function build_vtk_grids(::Val{:vtu},
   if is_datafile
     @timeit "build VTK grid (node data)" vtk_nodedata = vtk_grid(vtk_filename, vtk_points,
                                                                  vtk_cells;
-                                                                 vtkversion=VTK_FILE_VERSION)
+                                                                 vtk_options...)
   else
     vtk_nodedata = nothing
   end
   @timeit "build VTK grid (cell data)" vtk_celldata = vtk_grid(vtk_celldata_filename,
                                                                 vtk_points, vtk_cells;
-                                                                vtkversion=VTK_FILE_VERSION)
+                                                                vtk_options...)
 
   return vtk_nodedata, vtk_celldata
 end

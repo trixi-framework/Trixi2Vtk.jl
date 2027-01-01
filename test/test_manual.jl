@@ -45,6 +45,13 @@ isdir(outdir) && rm(outdir, recursive=true)
     @test_nowarn trixi2vtk(joinpath(outdir, "solution_" * LEADING_ZEROS * "000000.h5"); nvisnodes=5)
   end
 
+  @timed_testset "trixi2vtk with ASCII format" begin
+    filename = joinpath(outdir, "solution_" * LEADING_ZEROS * "000000.h5")
+    test_ascii_output(filename, nvisnodes=2)
+    test_ascii_output(filename, nvisnodes=2, format=:vti)
+    test_ascii_output(filename, reinterpolate=false)
+  end
+
   @timed_testset "pvd_filenames" begin
     @test Trixi2Vtk.pvd_filenames("", "manual", "out") == (joinpath("out", "manual"), joinpath("out", "manual_celldata"))
     @test_throws ErrorException Trixi2Vtk.pvd_filenames(("a", "b"), nothing, "out")
